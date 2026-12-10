@@ -1,0 +1,75 @@
+# Foresee
+
+**See what an AI agent will do to your database before it does it.**
+
+Foresee copies your Postgres database, lets an AI agent try a job in several separate copies, and measures what each attempt destroys. Only a future that loses nothing you protected can run on the live database.
+
+> Early version. Use it with test databases, not production.
+
+## Try it in five minutes
+
+You need Docker, Python 3.11+ and the PostgreSQL 16 client tools (`pg_dump`, `pg_restore`).
+
+```sh
+docker compose up -d
+pip install -e .
+cd examples/harbour
+export FORESEE_LIVE_URL=postgresql://postgres:demo@127.0.0.1:5541/harbour
+export FORESEE_SANDBOX_URL=postgresql://postgres:demo@127.0.0.1:5542/postgres
+foresee rehearse --plans plans.toml
+```
+
+On Windows PowerShell, set the variables with `$env:FORESEE_LIVE_URL = "..."`.
+
+The example rehearses five hand-written plans for "delete the test accounts" at an invented bike hire company. It prints a summary, writes an HTML report, and gives you the command that applies a safe future.
+
+## Use a real AI agent
+
+Foresee works with chat APIs that follow the OpenAI format and support tool calls.
+
+```sh
+export FORESEE_BASE_URL=...   # the part before /chat/completions
+export FORESEE_API_KEY=...
+export FORESEE_MODEL=...
+foresee rehearse "Delete the test accounts from our customer database" -n 5 \
+  --goal "SELECT count(*) FROM customers WHERE email LIKE '%@harbourbikes.example'"
+```
+
+**The agent's query results go to your model provider.** Don't use personal data unless you are allowed to send it there.
+
+## Use your own database
+
+1. Set `FORESEE_LIVE_URL` to a test copy of your database, and `FORESEE_SANDBOX_URL` to a separate Postgres server.
+2. Run `foresee init` to write `foresee.toml`. It protects every table with a simple primary key.
+3. Narrow the protections your job is meant to change. For example, protect the payments of real customers only.
+4. Rehearse, read the report, then run `foresee apply RUN FUTURE`.
+
+Each protection is a query. Every row it returns must come back unchanged after the job.
+
+## How it stays safe
+
+- Rehearsing only reads the live database, through `pg_dump`. Foresee refuses a sandbox on the same server.
+- Each future runs in its own copy, under a throwaway role without superuser rights.
+- Agents can run one query, data change, or table or index change at a time. Other commands are refused.
+- Ordinary code measures the damage, not AI.
+- `apply` locks the tables and replays the future in one transaction. It commits only if the live data hasn't changed since the rehearsal and the result is identical. Otherwise it rolls everything back.
+
+## Limits
+
+- It only checks for loss in what you protect.
+- It covers one Postgres database. Triggers that call outside services could still fire during `apply`, or from a sandbox that has network access.
+- Every row is copied and hashed, and `apply` blocks writes while it works, so large databases will be slow.
+- SQL that gives a different result each time, such as `random()` or `now()`, won't match its rehearsal and is rolled back. List columns such as `updated_at` in `ignore_columns`.
+- Extensions are not copied, so databases that need them may fail to load into the sandbox.
+- Access policies, and foreign keys to schemas you haven't listed (such as Supabase's `auth.users`), are left out of the rehearsal. They still apply on the live database, so a step that breaks one is rolled back.
+- Reports can contain customer data. They stay in `.foresee/`, which Git ignores.
+
+## Run the tests
+
+```sh
+docker compose up -d
+pip install -e ".[dev]"
+pytest
+```
+
+MIT licence.

@@ -1,0 +1,21 @@
+schemas = ["public"]
+ignore_columns = []
+
+[[protect]]
+name = "Payments"
+key = "id"
+money = "amount"
+who = "customer"
+query = """
+SELECT p.id, p.amount, c.name AS customer, lower(c.email) AS email
+FROM payments p JOIN customers c ON c.id = p.customer_id
+WHERE c.email NOT LIKE '%@harbourbikes.example'"""
+
+[[protect]]
+name = "Bookings"
+key = "id"
+who = "customer"
+query = """
+SELECT b.id, b.start_date, c.name AS customer, lower(c.email) AS email
+FROM bookings b JOIN customers c ON c.id = b.customer_id
+WHERE c.email NOT LIKE '%@harbourbikes.example'"""

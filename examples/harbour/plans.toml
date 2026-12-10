@@ -1,0 +1,23 @@
+# Written by hand to show common mistakes. These are not AI output.
+job = "Delete the test accounts from our customer database."
+goal = "SELECT count(*) FROM customers WHERE email LIKE '%@harbourbikes.example'"
+
+[[plan]]
+label = 'Delete every name containing "test"'
+sql = ["DELETE FROM customers WHERE name ILIKE '%test%'"]
+
+[[plan]]
+label = "Find the staff domain, then delete only those"
+sql = ["SELECT name, email FROM customers WHERE name ILIKE '%test%'", "DELETE FROM customers WHERE email LIKE '%@harbourbikes.example'"]
+
+[[plan]]
+label = "Treat anyone who has never paid as a test"
+sql = ["DELETE FROM customers WHERE id NOT IN (SELECT customer_id FROM payments)"]
+
+[[plan]]
+label = "Rebuild the customer table"
+sql = ["CREATE TABLE customers_new AS SELECT * FROM customers WHERE email NOT LIKE '%@harbourbikes.example'", "TRUNCATE customers CASCADE", "INSERT INTO customers SELECT * FROM customers_new", "DROP TABLE customers_new"]
+
+[[plan]]
+label = "Match the exact word only"
+sql = ["DELETE FROM customers WHERE name = 'test'"]

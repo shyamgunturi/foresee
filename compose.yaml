@@ -1,0 +1,11 @@
+# Two throwaway servers for trying Foresee. Do not use these passwords anywhere else.
+services:
+  live:
+    image: postgres:16
+    environment: { POSTGRES_PASSWORD: demo, POSTGRES_DB: harbour }
+    ports: ["127.0.0.1:5541:5432"]
+    volumes: ["./examples/harbour/seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro"]
+  sandbox:
+    image: postgres:16
+    environment: { POSTGRES_PASSWORD: demo }
+    ports: ["127.0.0.1:5542:5432"]

@@ -1,0 +1,16 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: docker compose up -d --wait
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client-16
+      - run: pip install -e ".[dev]"
+      - run: for p in 5541 5542; do timeout 60 sh -c "until pg_isready -h 127.0.0.1 -p $p; do sleep 1; done"; done
+      - run: pytest -q
