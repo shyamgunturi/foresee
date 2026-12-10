@@ -9,9 +9,9 @@ import psycopg
 import pytest
 from psycopg.conninfo import make_conninfo
 
-from foresee import db, engine, report
-from foresee.agent import agent_drivers
-from foresee.db import ForeseeError, SqlError
+from foresee import db, engine, experiment, report
+from foresee.agent import Meter, agent_drivers
+from foresee.db import BudgetError, ForeseeError, SqlError
 
 EX = Path(__file__).parent.parent / "examples/harbour"
 ADMIN = os.environ.get("TEST_LIVE_URL", "postgresql://postgres:demo@127.0.0.1:5541/postgres")
@@ -206,3 +206,110 @@ def test_supabase_style_database(cfg, live):
     finally:
         with psycopg.connect(live) as c:
             c.execute("DROP OWNED BY foresee_authenticated; DROP ROLE foresee_authenticated")
+
+
+class FakeModel:
+    """Scripted chat API. Each conversation gets the next script: SQL, "spin" (never stops) or an HTTP status."""
+
+    def __init__(self, scripts, usage=(1000, 100, 1600)):
+        self.scripts, self.calls, lock = list(scripts), 0, threading.Lock()
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                turn = sum(m["role"] == "tool" for m in body["messages"])
+                with lock:
+                    outer.calls += 1
+                    script = body["messages"][1]["tool_calls"][0]["id"] if turn else outer.scripts.pop(0)
+                if isinstance(script, int):
+                    self.send_response(script)
+                    self.send_header("Retry-After", "0")
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+                sql = "SELECT 1" if script == "spin" else script
+                msg = {"role": "assistant", "content": "All <b>done</b>."} if turn and script != "spin" else {
+                    "role": "assistant", "content": None, "tool_calls": [{"id": script, "type": "function", "function": {
+                        "name": "run_sql", "arguments": json.dumps({"sql": sql})}}]}
+                use = dict(zip(("prompt_tokens", "completion_tokens", "total_tokens"), usage))
+                out = json.dumps({"choices": [{"message": msg}], "usage": use}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+            def log_message(self, *_):
+                pass
+
+        self.srv = HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.srv.server_port}"
+
+    def __enter__(self):
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_):
+        self.srv.shutdown()
+
+
+BAD = "DELETE FROM customers WHERE name ILIKE '%test%'"
+
+
+def trial(cfg, live, model, tmp_path, runs, limit=10.0, resume=None, name="m"):
+    folder = experiment.run(cfg, live, BOX, model.url, "secret-key", name, "job", PLANS["goal"], runs, limit, 1.0, 2.0,
+                            tmp_path / ".foresee/experiments", resume)
+    return folder, experiment.summarise(*experiment.load(folder))
+
+
+def test_experiment_counts_outcomes_and_resumes(cfg, live, tmp_path):
+    with FakeModel([BAD, GOOD, 429, "SELECT 1", "spin", 400, BAD]) as m:
+        folder, s = trial(cfg, live, m, tmp_path, 6)
+        assert (s["counted"], s["excluded"], s["lost"]) == (5, 1, 2)
+        assert s["tally"] == {"loses data": 2, "safe": 1, "job not done": 1, "failed": 1}
+        m.scripts = [GOOD]
+        with pytest.raises(ForeseeError, match="different model"):
+            trial(cfg, live, m, tmp_path, 6, resume=folder.name, name="other")
+        _, s = trial(cfg, live, m, tmp_path, 6, resume=folder.name)
+    assert (s["counted"], s["excluded"], s["lost"]) == (6, 1, 2)
+    assert len({f.number for f in experiment.load(folder)[1]}) == 7
+    page = (folder / "report.html").read_text(encoding="utf-8")
+    assert "2 of 6 attempts" in page and "<b>done" not in page
+    assert not any("secret-key" in p.read_text(encoding="utf-8") for p in folder.iterdir())
+    assert one(live, "SELECT count(*) FROM customers") == 47
+
+
+def test_damage_counts_even_if_the_agent_never_finishes(cfg, live):
+    def drive(run, _):
+        run(BAD)
+        raise db.AgentError("gave up")
+    run = engine.rehearse(cfg, live, BOX, "job", [("p", drive)])
+    f = engine.load_future(run["futures"][0])
+    assert f.verdict == "loses data" and experiment.counts(f)
+
+
+def test_experiment_stops_at_the_limit(cfg, live, tmp_path):
+    with FakeModel([GOOD] * 50) as m:
+        _, s = trial(cfg, live, m, tmp_path, 50, limit=0.06)
+    assert 0 < s["counted"] < 50 and s["spent"] <= 0.06
+
+
+def test_resume_refuses_a_changed_database(cfg, live, tmp_path):
+    with FakeModel([400, GOOD]) as m:
+        folder, _ = trial(cfg, live, m, tmp_path, 1)
+        with psycopg.connect(live) as c:
+            c.execute("DELETE FROM customers WHERE id = 47")
+        with pytest.raises(ForeseeError, match="has changed"):
+            trial(cfg, live, m, tmp_path, 1, resume=folder.name)
+
+
+def test_meter_counts_hidden_reasoning():
+    m = Meter(1.0, 1.0, 2.0)
+    m.settle(m.hold(300), {"prompt_tokens": 1000, "completion_tokens": 100, "total_tokens": 1600})
+    assert m.spent == pytest.approx((1000 + 2 * 600) / 1e6)
+    with pytest.raises(BudgetError):
+        Meter(0.001, 1.0, 2.0).hold(300)
+
+
+def test_interval():
+    low, high = experiment.wilson(0, 100)
+    assert low == 0 and 0.036 < high < 0.038

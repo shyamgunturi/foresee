@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "foresee-agent"
-version = "0.1.0"
+version = "0.2.0"
 description = "Rehearse an AI agent's database job on copies of Postgres before it runs for real."
 readme = "README.md"
 license = "MIT"

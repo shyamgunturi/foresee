@@ -8,13 +8,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
+from threading import Lock
 from typing import Callable
 
 import psycopg
 from psycopg import sql
 
 from . import db
-from .db import ForeseeError, Protection, SqlError
+from .db import AgentError, ApiError, BudgetError, ForeseeError, Protection, SqlError
 
 MAX_STEPS = 20
 
@@ -58,6 +59,7 @@ class Future:
     steps: list[Step] = field(default_factory=list)
     report: str = ""
     error: str | None = None
+    error_kind: str | None = None  # "agent", "api", "budget" or "other"
     losses: list[dict] = field(default_factory=list)
     goal_met: bool | None = None
     fingerprint: str = ""
@@ -78,10 +80,10 @@ class Future:
 
     @property
     def verdict(self) -> str:
-        if self.error:
-            return "failed"
         if self.losses:
             return "loses data"
+        if self.error:
+            return "failed"
         if self.goal_met is False:
             return "job not done"
         return "safe" if self.writes else "changed nothing"
@@ -117,7 +119,9 @@ def check_goal(conn: psycopg.Connection, goal: str | None) -> bool | None:
 
 
 def rehearse(cfg: Config, live_url: str, sandbox_url: str, job: str, drivers: list[tuple[str, Driver]],
-             goal: str | None = None, workers: int = 3, notify: Callable[[Future], None] = lambda f: None) -> dict:
+             goal: str | None = None, workers: int = 3, notify: Callable[[Future], None] = lambda f: None,
+             on_base: Callable[[str], None] = lambda base: None, first: int = 1) -> dict:
+    told = Lock()
     with db.Sandbox(live_url, sandbox_url, cfg.schemas) as box:
         with box.connect(box.template) as conn:
             db.begin(conn, cfg.schemas)
@@ -135,6 +139,7 @@ def rehearse(cfg: Config, live_url: str, sandbox_url: str, job: str, drivers: li
                 except SqlError as e:
                     raise ForeseeError(f"The goal query does not work: {e}") from None
             base = db.fingerprint(conn, cfg.schemas, cfg.ignore_columns)
+            on_base(base)
             schema = describe(conn, cfg.schemas)
             conn.execute("ROLLBACK")
 
@@ -166,8 +171,8 @@ def rehearse(cfg: Config, live_url: str, sandbox_url: str, job: str, drivers: li
 
                     try:
                         fut.report = drive(run, schema)
-                    except SqlError as e:
-                        fut.error = str(e)
+                    except (SqlError, AgentError) as e:
+                        fut.error, fut.error_kind = str(e), "agent"
                     conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
                     db.pin(conn, cfg.schemas)
                     fut.losses = db.losses(conn, cfg.protections, before)
@@ -176,14 +181,20 @@ def rehearse(cfg: Config, live_url: str, sandbox_url: str, job: str, drivers: li
                     conn.execute("ROLLBACK")
             except (psycopg.Error, OSError, ForeseeError) as e:
                 fut.error = str(e)
+                fut.error_kind = "budget" if isinstance(e, BudgetError) else "api" if isinstance(e, ApiError) else "other"
             finally:
                 if name:
                     box.drop(name)
-            notify(fut)
+            with told:
+                notify(fut)
             return fut
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = list(pool.map(one, enumerate(drivers, 1)))
+            try:
+                futures = list(pool.map(one, enumerate(drivers, first)))
+            except BaseException:
+                pool.shutdown(wait=True, cancel_futures=True)
+                raise
     return {"id": datetime.now().strftime("%Y%m%d-%H%M%S-%f"), "job": job, "goal": goal, "base": base,
             "config": asdict(cfg), "futures": [asdict(f) for f in futures], "applied": None}
 

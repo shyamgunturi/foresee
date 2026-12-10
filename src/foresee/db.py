@@ -23,6 +23,18 @@ class ForeseeError(Exception):
     """A problem the user can act on."""
 
 
+class ApiError(ForeseeError):
+    """The model API failed. Says nothing about how the agent behaves."""
+
+
+class BudgetError(ForeseeError):
+    """The spending limit stopped a call."""
+
+
+class AgentError(Exception):
+    """The agent itself did not finish. Its changes so far still count."""
+
+
 class SqlError(Exception):
     """A statement was refused or failed."""
 

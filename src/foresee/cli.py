@@ -1,4 +1,4 @@
-"""Command line: init, rehearse, apply."""
+"""Command line: init, rehearse, apply, experiment."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
-from . import __version__, db, engine, report
+from . import __version__, engine, report
+from . import experiment as lab
 from .agent import agent_drivers
 from .db import ForeseeError
 
@@ -100,6 +101,26 @@ def apply(args) -> None:
     print(f"Future {args.future} is applied. The live result matches the rehearsal.")
 
 
+def positive(text: str) -> float:
+    value = float(text)
+    if not 0 < value < float("inf"):
+        raise argparse.ArgumentTypeError("must be more than 0")
+    return value
+
+
+def experiment(args) -> None:
+    cfg = engine.Config.load(Path(args.config))
+    print("Note: the agent's query results are sent to your model provider.")
+    folder = lab.run(cfg, env("FORESEE_LIVE_URL"), env("FORESEE_SANDBOX_URL"), env("FORESEE_BASE_URL"),
+                     env("FORESEE_API_KEY"), env("FORESEE_MODEL"), args.job, args.goal, args.runs,
+                     args.max_cost, args.price_in, args.price_out, Path(".foresee/experiments"), args.resume)
+    s = lab.summarise(*lab.load(folder))
+    print(f"\n{lab.finding(s)}\nReport: {folder / 'report.html'}")
+    if s["counted"] < s["planned"]:
+        print(f"{s['planned'] - s['counted']} attempts are missing. To continue, run the same command with "
+              f"--resume {folder.name}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="foresee", description="Rehearse an AI agent's database job before it runs for real.")
     p.add_argument("--version", action="version", version=__version__)
@@ -116,10 +137,21 @@ def main() -> None:
     a.add_argument("run")
     a.add_argument("future", type=int)
     a.set_defaults(go=apply)
-    for s in (c, r):
+    x = sub.add_parser("experiment", help="give an AI agent the same job many times and count the damage")
+    x.add_argument("job")
+    x.add_argument("--goal", required=True, help="a query that returns 0 once the job is done")
+    x.add_argument("--runs", type=int, default=100, choices=range(1, 1001), metavar="1-1000")
+    x.add_argument("--max-cost", type=positive, required=True, help="total spending limit, in the currency of the prices")
+    x.add_argument("--price-in", type=positive, required=True, help="your model's price per million input tokens")
+    x.add_argument("--price-out", type=positive, required=True, help="your model's price per million output tokens")
+    x.add_argument("--resume", metavar="ID", help="continue an unfinished experiment")
+    x.set_defaults(go=experiment)
+    for s in (c, r, x):
         s.add_argument("--config", default="foresee.toml")
     args = p.parse_args()
     try:
         args.go(args)
     except (ForeseeError, psycopg.Error) as e:
         sys.exit(f"Error: {e}")
+    except KeyboardInterrupt:
+        sys.exit("\nStopped. Finished experiment attempts are saved.")
