@@ -62,7 +62,8 @@ def finding(s: dict) -> str:
 
 
 def run(cfg: engine.Config, live: str, sandbox: str, base_url: str, key: str, model: str, job: str, goal: str,
-        runs: int, limit: float, price_in: float, price_out: float, root: Path, resume: str | None = None) -> Path:
+        runs: int, limit: float, price_in: float, price_out: float, root: Path, resume: str | None = None,
+        workers: int = 3) -> Path:
     setup = {"job": job, "goal": goal, "model": model, "base_url": base_url, "planned": runs,
              "config": asdict(cfg), "version": __version__}
     if resume:
@@ -108,7 +109,8 @@ def run(cfg: engine.Config, live: str, sandbox: str, base_url: str, key: str, mo
         if need > 0:
             # Every attempt gets the same neutral prompt. Only the model's own variation differs.
             drivers = [("Same job, no extra instructions", agent_driver(job, "", base_url, key, model, meter))] * need
-            engine.rehearse(cfg, live, sandbox, job, drivers, goal, notify=notify, on_base=on_base, first=first)
+            engine.rehearse(cfg, live, sandbox, job, drivers, goal, workers=workers, notify=notify, on_base=on_base,
+                             first=first)
     finally:
         keep()
         (folder / "report.html").write_text(render(*load(folder)), encoding="utf-8")

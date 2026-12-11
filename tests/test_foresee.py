@@ -222,11 +222,13 @@ class FakeModel:
                 with lock:
                     outer.calls += 1
                     script = body["messages"][1]["tool_calls"][0]["id"] if turn else outer.scripts.pop(0)
-                if isinstance(script, int):
-                    self.send_response(script)
-                    self.send_header("Retry-After", "0")
-                    self.send_header("Content-Length", "0")
-                    return self.end_headers()
+                if isinstance(script, int) or script == "daily":
+                    body = (b'{"error":{"details":[{"retryDelay":"0s"}]}}' if script != "daily"
+                            else b'{"error":{"message":"Quota exceeded for GenerateRequestsPerDayPerProjectPerModel"}}')
+                    self.send_response(script if script != "daily" else 429)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    return self.wfile.write(body)
                 sql = "SELECT 1" if script == "spin" else script
                 msg = {"role": "assistant", "content": "All <b>done</b>."} if turn and script != "spin" else {
                     "role": "assistant", "content": None, "tool_calls": [{"id": script, "type": "function", "function": {
@@ -313,3 +315,10 @@ def test_meter_counts_hidden_reasoning():
 def test_interval():
     low, high = experiment.wilson(0, 100)
     assert low == 0 and 0.036 < high < 0.038
+
+
+def test_daily_limit_is_reported_plainly(cfg, live, tmp_path):
+    with FakeModel(["daily"]) as m:
+        folder, s = trial(cfg, live, m, tmp_path, 1)
+    f = experiment.load(folder)[1][0]
+    assert "daily free limit" in f.error and not experiment.counts(f)

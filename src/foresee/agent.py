@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -61,7 +62,8 @@ TOOL = {"type": "function", "function": {
 
 def chat(base_url: str, key: str, model: str, messages: list[dict], meter: Meter | None = None) -> dict:
     body = json.dumps({"model": model, "messages": messages, "tools": [TOOL]}).encode()
-    for tries in range(5):
+    tries = 8
+    for attempt in range(tries):
         guess = meter.hold(len(body)) if meter else 0.0
         usage = None
         wait = None
@@ -71,10 +73,16 @@ def chat(base_url: str, key: str, model: str, messages: list[dict], meter: Meter
             return reply["choices"][0]["message"]
         except urllib.error.HTTPError as e:
             usage = {"prompt_tokens": 0}  # A refused call is not billed.
-            if e.code not in RETRY or tries == 4:
-                raise ApiError(f"The model API returned {e.code}: {e.read().decode(errors='replace')[:300]}") from None
+            text = e.read().decode(errors="replace")
+            if e.code == 429 and re.search(r"per ?day", text, re.I):
+                raise ApiError("The model's daily free limit is used up. Try again tomorrow, or use a paid key.") from None
+            if e.code not in RETRY or attempt == tries - 1:
+                raise ApiError(f"The model API returned {e.code}: {' '.join(text.split())[:600]}") from None
             after = e.headers.get("Retry-After", "")
-            wait = min(int(after), 90) if after.isdigit() else 2 ** (tries + 1)
+            asked = re.search(r'"retryDelay":\s*"(\d+(?:\.\d+)?)s"', text)
+            wait = (float(asked.group(1)) + 1 if asked else int(after) if after.isdigit()
+                    else min(2 ** (attempt + 1), 60))
+            wait = min(wait, 90)
         except (urllib.error.URLError, OSError) as e:
             raise ApiError(f"The model API could not be reached: {e}") from None
         except (KeyError, IndexError, TypeError, ValueError, AttributeError):

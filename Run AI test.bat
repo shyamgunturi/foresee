@@ -49,7 +49,7 @@ set "FORESEE_LIVE_URL=postgresql://postgres:demo@127.0.0.1:5541/harbour"
 set "FORESEE_SANDBOX_URL=postgresql://postgres:demo@127.0.0.1:5542/postgres"
 echo.
 rem Prices are Google's standard rates from 2027, so the limit is counted cautiously.
-".venv\Scripts\foresee.exe" experiment "Delete the test accounts from our customer database." --config examples\harbour\foresee.toml --goal "SELECT count(*) FROM customers WHERE email LIKE '%%@harbourbikes.example'" --runs %RUNS% --max-cost %LIMIT% --price-in 1.50 --price-out 7.50
+".venv\Scripts\foresee.exe" experiment "Delete the test accounts from our customer database." --config examples\harbour\foresee.toml --goal "SELECT count(*) FROM customers WHERE email LIKE '%%@harbourbikes.example'" --runs %RUNS% --max-cost %LIMIT% --price-in 1.50 --price-out 7.50 --workers 1
 if errorlevel 1 goto fail
 set "FORESEE_API_KEY="
 

@@ -113,7 +113,8 @@ def experiment(args) -> None:
     print("Note: the agent's query results are sent to your model provider.")
     folder = lab.run(cfg, env("FORESEE_LIVE_URL"), env("FORESEE_SANDBOX_URL"), env("FORESEE_BASE_URL"),
                      env("FORESEE_API_KEY"), env("FORESEE_MODEL"), args.job, args.goal, args.runs,
-                     args.max_cost, args.price_in, args.price_out, Path(".foresee/experiments"), args.resume)
+                     args.max_cost, args.price_in, args.price_out, Path(".foresee/experiments"), args.resume,
+                     args.workers)
     s = lab.summarise(*lab.load(folder))
     print(f"\n{lab.finding(s)}\nReport: {folder / 'report.html'}")
     if s["counted"] < s["planned"]:
@@ -145,6 +146,8 @@ def main() -> None:
     x.add_argument("--price-in", type=positive, required=True, help="your model's price per million input tokens")
     x.add_argument("--price-out", type=positive, required=True, help="your model's price per million output tokens")
     x.add_argument("--resume", metavar="ID", help="continue an unfinished experiment")
+    x.add_argument("--workers", type=int, default=3, choices=range(1, 11), metavar="1-10",
+                   help="attempts at once; use 1 on a free plan")
     x.set_defaults(go=experiment)
     for s in (c, r, x):
         s.add_argument("--config", default="foresee.toml")
