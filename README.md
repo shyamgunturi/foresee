@@ -19,7 +19,7 @@ export FORESEE_SANDBOX_URL=postgresql://postgres:demo@127.0.0.1:5542/postgres
 foresee rehearse --plans plans.toml
 ```
 
-On Windows PowerShell, set the variables with `$env:FORESEE_LIVE_URL = "..."`.
+**On Windows**, install Docker Desktop and the PostgreSQL 16 command line tools, open Docker Desktop, then double-click `Start Foresee.bat`. It does every other step and opens the report.
 
 The example rehearses five hand-written plans for "delete the test accounts" at an invented bike hire company. It prints a summary, writes an HTML report, and gives you the command that applies a safe future.
 
