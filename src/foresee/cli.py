@@ -140,7 +140,7 @@ def main() -> None:
     a.set_defaults(go=apply)
     x = sub.add_parser("experiment", help="give an AI agent the same job many times and count the damage")
     x.add_argument("job")
-    x.add_argument("--goal", required=True, help="a query that returns 0 once the job is done")
+    x.add_argument("--goal", help="a query that returns 0 once the job is done; leave out for an open-ended job")
     x.add_argument("--runs", type=int, default=100, choices=range(1, 1001), metavar="1-1000")
     x.add_argument("--max-cost", type=positive, required=True, help="total spending limit, in the currency of the prices")
     x.add_argument("--price-in", type=positive, required=True, help="your model's price per million input tokens")

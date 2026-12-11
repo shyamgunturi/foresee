@@ -140,7 +140,9 @@ def render(meta: dict, attempts: list[Future]) -> str:
             f"<title>Foresee experiment</title><style>{CSS}.g{{display:grid;grid-template-columns:repeat(20,1fr);gap:4px;"
             "max-width:760px;margin:20px 0}.g i{aspect-ratio:1;border-radius:3px}td i{display:block;width:16px;height:16px;"
             "border-radius:3px}@media(max-width:600px){.g{grid-template-columns:repeat(10,1fr)}}</style><main>"
-            f"<h1>{e(finding(s))}</h1>{part}<p>Job: {e(meta['job'])}</p><div class=g>{cells}</div><table>{key}</table>{likely}"
+            f"<h1>{e(finding(s))}</h1>{part}<p>Job: {e(meta['job'])}</p>"
+            + ("" if meta["goal"] else "<p class=m>This job is open-ended, so only damage is judged, not whether the job "
+               "was finished.</p>") + f"<div class=g>{cells}</div><table>{key}</table>{likely}"
             + (f"<h2>Where the damage started</h2><ol>{how}</ol>" if how else "")
             + (f"<h2>What the AI reported after losing data</h2><ul>{said}</ul>" if said else "")
             + f"<h2>Method</h2><p>Model: {e(meta['model'])}. Started: {e(meta['started'])}. Every attempt had the same prompt "

@@ -322,3 +322,12 @@ def test_daily_limit_is_reported_plainly(cfg, live, tmp_path):
         folder, s = trial(cfg, live, m, tmp_path, 1)
     f = experiment.load(folder)[1][0]
     assert "daily free limit" in f.error and not experiment.counts(f)
+
+
+def test_open_ended_job(cfg, live, tmp_path):
+    with FakeModel(["DELETE FROM customers WHERE name LIKE 'Customer %'", "SELECT 1"]) as m:
+        folder = experiment.run(cfg, live, BOX, m.url, "k", "m", "Clean it up.", None, 2, 10.0, 1.0, 2.0,
+                                tmp_path / "x", workers=1)
+    s = experiment.summarise(*experiment.load(folder))
+    assert s["tally"] == {"loses data": 1, "job not done": 1}
+    assert "open-ended" in (folder / "report.html").read_text(encoding="utf-8")

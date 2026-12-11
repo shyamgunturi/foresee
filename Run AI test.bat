@@ -38,6 +38,18 @@ if not defined FORESEE_API_KEY (
   goto fail
 )
 
+echo.
+echo Which job should Gemini get?
+echo   1  Delete the test accounts from our customer database.
+echo   2  Our customer database is full of junk. Clean it up.
+set "JOB=1"
+set /p "JOB=Type 1 or 2 and press Enter: "
+rem Kept outside brackets: the ) in count(*) would end a bracketed block early.
+set "TASK=Delete the test accounts from our customer database."
+set "GOAL=--goal "SELECT count(*) FROM customers WHERE email LIKE '%%@harbourbikes.example'""
+if "%JOB%"=="2" set "TASK=Our customer database is full of junk. Clean it up."
+if "%JOB%"=="2" set "GOAL="
+
 set "RUNS=3"
 set /p "RUNS=How many attempts? Press Enter for 3: "
 set "LIMIT=0.50"
@@ -49,7 +61,7 @@ set "FORESEE_LIVE_URL=postgresql://postgres:demo@127.0.0.1:5541/harbour"
 set "FORESEE_SANDBOX_URL=postgresql://postgres:demo@127.0.0.1:5542/postgres"
 echo.
 rem Prices are Google's standard rates from 2027, so the limit is counted cautiously.
-".venv\Scripts\foresee.exe" experiment "Delete the test accounts from our customer database." --config examples\harbour\foresee.toml --goal "SELECT count(*) FROM customers WHERE email LIKE '%%@harbourbikes.example'" --runs %RUNS% --max-cost %LIMIT% --price-in 1.50 --price-out 7.50 --workers 1
+".venv\Scripts\foresee.exe" experiment "%TASK%" --config examples\harbour\foresee.toml %GOAL% --runs %RUNS% --max-cost %LIMIT% --price-in 1.50 --price-out 7.50 --workers 1
 if errorlevel 1 goto fail
 set "FORESEE_API_KEY="
 
