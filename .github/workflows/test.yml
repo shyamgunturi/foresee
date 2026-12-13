@@ -14,3 +14,10 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: for p in 5541 5542; do timeout 60 sh -c "until pg_isready -h 127.0.0.1 -p $p; do sleep 1; done"; done
       - run: pytest -q
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node --test tests/*.mjs
